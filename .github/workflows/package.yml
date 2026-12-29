@@ -53,12 +53,16 @@ on:
         description: "Required SHA-256 when data_seed_url is supplied"
         type: string
         default: ""
+      extra_kernel_args:
+        description: "Optional extra kernel arguments, space separated (passed as --kernel-arg to the payload step; e.g. 'data-reset=1 autoreset=1800')"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}
+  group: package-${{ github.ref }}-${{ inputs.os }}-${{ inputs.page_size }}-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -336,6 +340,7 @@ jobs:
           PAGE_SIZE: ${{ steps.refs.outputs.effective_page }}
           RAM_TARGET: ${{ inputs.ram }}
           USES_SEED: ${{ steps.refs.outputs.uses_seed }}
+          EXTRA_KERNEL_ARGS: ${{ inputs.extra_kernel_args }}
         run: |
           if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
             export UNIXNU_LAB_PASSWORD="password"
@@ -352,7 +357,30 @@ jobs:
           if [ "$USES_SEED" = true ] && [ "$INIT_DATA" = true ]; then
             args+=(--init-data)
           fi
+          if [ -n "$EXTRA_KERNEL_ARGS" ]; then
+            for extra in $EXTRA_KERNEL_ARGS; do args+=(--kernel-arg "$extra"); done
+          fi
           scripts/package.sh "${args[@]}"
+
+      - name: Build root storage
+        if: inputs.os == '27'
+        working-directory: UniXNU
+        env:
+          WORK_DIR: ${{ github.workspace }}/${{ steps.refs.outputs.work_dir }}
+        run: |
+          ./unixnu build userdata -D ../device --os 27
+          mkdir -p ../artifacts-root
+          cp "$WORK_DIR/userdata/userdata-root.json" ../artifacts-root/
+          zstd -T0 -3 --sparse "$WORK_DIR/userdata/userdata-root.img" -o ../artifacts-root/userdata-root.img.zst
+          ls -la ../artifacts-root
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.os == '27'
+        with:
+          name: userdata-root-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
+          path: artifacts-root/
+          compression-level: 0
+          retention-days: 1
 
       - uses: actions/cache/save@v4
         if: always() && steps.refs.outputs.uses_seed == 'true' && steps.data-cache.outputs.cache-hit != 'true' && hashFiles(format('{0}/runtime/data.dbr', steps.refs.outputs.work_dir)) != ''
