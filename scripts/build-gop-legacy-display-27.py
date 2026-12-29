@@ -460,7 +460,20 @@ extern "C" uint64_t native_legacy_surface_plane_height(OSObject *,uint32_t) {ret
 extern "C" uint64_t native_legacy_surface_plane_element(OSObject *,uint32_t) {return 0;}
 extern "C" uint64_t native_legacy_surface_plane_size(OSObject *,uint32_t) {return 0;}
 extern "C" OSObject *native_legacy_surface_copy_value(OSObject *,const char *,uint32_t *) {return nullptr;}
-''' if not HAS_PLANAR_IOSURFACE else ''))
+''' if not HAS_PLANAR_IOSURFACE else '') + ('''
+#include <IOKit/IOService.h>
+// iPadOS 27: strong link stubs for macOS-only display objects (ShengExternalDisplay.cpp, ShengAlsHidService.cpp) and
+// the statistics arrays they publish. The arm64e kernel links statically and does not resolve these weak imports.
+extern "C" void sheng_external_display_static_init(void) __asm__("__GLOBAL__sub_I_ShengExternalDisplay.cpp");
+extern "C" void sheng_external_display_static_init(void) {}
+extern "C" IOService *sheng_external_display_allocate(void) {return nullptr;}
+extern "C" void sheng_ext_display_stats(uint32_t *out) {for (unsigned i=0;i<12;++i) out[i]=0;}
+extern "C" int sheng_als_hid_active(void) {return 0;}
+extern "C" void sheng_als_hid_report_lux(uint32_t) {}
+extern "C" volatile int32_t native_als_hid_stats[8];
+extern "C" volatile uint32_t native_legacy_plane_stats[28];
+extern "C" volatile uint64_t native_legacy_video_store[8];
+''' if not MACOS else ''))
 compile_cpp(support, OUT / 'LegacyDisplaySupport27.o')
 # The keystore state service (AppleKeyStoreState) and its probe, unchanged from iPadOS 17.
 keystore_source = ROOT / 'kits/sheng/KeyStoreProbe.cpp'
