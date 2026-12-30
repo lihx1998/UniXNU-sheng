@@ -15,7 +15,8 @@
 
 ["userdata"]
 "first_lba" = 3094592
-"last_lba" = 64007162
+# 12+512 unit: fastboot partition-size:userdata 0x77AD3BB000 (125490107 x 4096-byte sectors).
+"last_lba" = 128584698
 "lba_bytes" = 4096
 
 
@@ -372,8 +373,9 @@ ramdisk_max_bytes = 199229440
 "data_seed_tool" = "scripts/make-macos-data-seed.py"
 "skip_setup" = true
 # The persistent Data store sits below the 1 GiB log reserve at the end of userdata and must clear the root image
-# (16.4 GiB with OS, SystemOS, App and their .vroot tables). 215 GiB overlapped it by 36 MiB; 210 GiB leaves 5 GiB.
-"data_gib" = 210
+# (16.4 GiB with OS, SystemOS, App and their .vroot tables). On the 12+512 unit (userdata 0x77AD3BB000 bytes,
+# 478.7 GiB) 460 GiB is the seed-data-grow.py --auto size: root + 460 GiB + 1 GiB log reserve + 4 MiB guard fits.
+"data_gib" = 460
 # The owner apfs_boot_util for the read-only root container (launchd mount-phase-1/2), with apfs-boot-shim=1.
 "boot_shims" = true
 # Mode B Stock Dolby DAP + CS35L43 HALO DSP audio server plug-in in /Library/Audio/Plug-Ins/HAL (Library/ files of addon).
