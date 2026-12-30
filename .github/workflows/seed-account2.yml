@@ -1,0 +1,40 @@
+name: seed-account2
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  seed:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-26]
+    timeout-minutes: 30
+    env:
+      LAB_USER: ${{ secrets.UNIXNU_LAB_USER }}
+      LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 114d5fa7cfd0a8108a5c40e95dea0fd6c6aa1197
+          path: UniXNU
+          submodules: recursive
+      - name: Build seed
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o seed-210.dbr "https://github.com/xiangtuocloud1/UniXNU-sheng/releases/download/seed-data-210/data-210.dbr"
+          echo "db7daa4604fb188f78f06625923b52a6c531d9bf7bcb3e352098b381a2e9169f  seed-210.dbr" | shasum -a 256 -c -
+          printf '%s' "$LAB_PASSWORD" | python3 device/scripts/seed-data-account.py seed-210.dbr seed-account.dbr --user "${LAB_USER:-hanxiang}" --password-stdin
+          python3 UniXNU/scripts/seed-data-grow.py --gib 461 seed-account.dbr data-461.dbr
+          ls -l data-461.dbr
+          shasum -a 256 data-461.dbr
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed-461-hanxiang-${{ matrix.os }}
+          path: data-461.dbr
+          retention-days: 7
