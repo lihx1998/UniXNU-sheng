@@ -264,6 +264,7 @@ jobs:
           INPUT_SEED: ${{ inputs.unique_chip_id }}
           SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+          INPUT_OS: ${{ inputs.os }}
         run: |
           SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
           if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
@@ -278,11 +279,31 @@ jobs:
             echo "::notice::Using public default platform seed 00000001 (fresh Data init uses aks-data-identity=2; normal boots default to aks-data-identity=1)."
           fi
           python3 - "$SEED" <<'PY'
-          import hashlib, os, sys
+          import hashlib, os, re, sys
+          from pathlib import Path
           seed = sys.argv[1].lower()
+          os_name = os.environ.get('INPUT_OS', '')
+          raw = os.environ.get('INPUT_DATA_GIB', '').strip()
+          board_path = Path('device/board.toml')
+          try:
+              import tomllib
+              board = tomllib.loads(board_path.read_text(encoding='utf-8'))
+              runtime = dict(board.get('payload', {}).get('runtime', {}))
+              if os_name == 'macos':
+                  override = board.get('os_overrides', {}).get('macos-27.3-26C5035r', {}).get('payload', {}).get('runtime', {})
+                  runtime.update({k: v for k, v in override.items() if not k.startswith('remove')})
+              default_gib = int(runtime['data_gib'])
+          except ModuleNotFoundError:
+              sizes = re.findall(r'"?data_gib"?\s*=\s*(\d+)', board_path.read_text(encoding='utf-8'))
+              if not sizes:
+                  raise SystemExit('data_gib missing from device/board.toml')
+              default_gib = int(sizes[-1] if os_name == 'macos' else sizes[0])
+          data_gib = int(raw) if raw else default_gib
+          seed_key = hashlib.sha256(f'{seed}:{data_gib}'.encode()).hexdigest()[:16]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('seed=' + seed + '\n')
-              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+              out.write('key=data-seed-v4-' + seed_key + '\n')
+              out.write('data_gib=' + str(data_gib) + '\n')
           PY
 
       - uses: actions/cache@v4

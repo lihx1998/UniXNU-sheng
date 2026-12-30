@@ -163,6 +163,19 @@ jobs:
         with:
           python-version: '3.14'
 
+      - name: Resolve Data seed size
+        id: seed-size
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          from pathlib import Path
+          board = tomllib.loads(Path('device/board.toml').read_text(encoding='utf-8'))
+          runtime = dict(board.get('payload', {}).get('runtime', {}))
+          override = board.get('os_overrides', {}).get('macos-27.3-26C5035r', {}).get('payload', {}).get('runtime', {})
+          data_gib = int(override.get('data_gib', runtime['data_gib']))
+          print(f'data_gib={data_gib}')
+          PY
+
       - name: Select Xcode
         run: |
           XCODE_DEV=""
@@ -185,8 +198,8 @@ jobs:
         id: build-cache
         uses: actions/cache/restore@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
-          restore-keys: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-
+          key: sheng-macos27-nativemetal-v3-${{ inputs.page_size }}-${{ runner.os }}-data${{ steps.seed-size.outputs.data_gib }}-${{ github.run_id }}
+          restore-keys: sheng-macos27-nativemetal-v3-${{ inputs.page_size }}-${{ runner.os }}-data${{ steps.seed-size.outputs.data_gib }}-
           path: |
             UniXNU/out/feeds
             NativeMetal/target
@@ -338,7 +351,7 @@ jobs:
         if: always() && steps.build-images.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
+          key: sheng-macos27-nativemetal-v3-${{ inputs.page_size }}-${{ runner.os }}-data${{ steps.seed-size.outputs.data_gib }}-${{ github.run_id }}
           path: |
             UniXNU/out/feeds
             NativeMetal/target

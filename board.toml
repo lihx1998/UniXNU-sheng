@@ -94,7 +94,9 @@ tool = "scripts/build-boot-runtime.py"
 target = "ios27"
 build = "24A446"
 gpu_backend = "native"
-data_gib = 215
+# 12+512 unit: same seed-data-grow.py --auto size as macOS (root + 1 GiB log reserve + guard leaves 460 GiB).
+# Changing this only affects a NEW seed; delete the data-seed cache (or change the cache key) to regenerate.
+data_gib = 460
 skip_setup = true
 trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
 wallpapers = ["ipados27", "ipados27-floating"]
