@@ -74,7 +74,8 @@ jobs:
             echo "error: repository secret UNIXNU_UNIQUE_CHIP_ID must be set to a private 8-hex-digit platform seed (got '${SEED}')" >&2
             exit 1
           fi
-          if [ "${SEED,,}" = "00000001" ]; then
+          SEED_LOWER=$(printf '%s' "$SEED" | tr 'A-F' 'a-f')
+          if [ "$SEED_LOWER" = "00000001" ]; then
             echo "error: UNIXNU_UNIQUE_CHIP_ID is the public shared seed 00000001; Apple's servers reject SRP sign-in / anisette for it. Use a private seed." >&2
             exit 1
           fi
