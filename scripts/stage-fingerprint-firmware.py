@@ -27,8 +27,19 @@ for name, expected in manifest['files'].items():
         raise SystemExit(f'Fingerprint TA identity mismatch: {name}')
     verified[name] = data
 if missing:
-    if os.environ.get('UNIXNU_REQUIRE_FINGERPRINT_TA') == '1':
-        raise SystemExit(f'Missing {missing[0]}: provide the stock signed TA from your sheng firmware dump; see drivers/NativeTouchID/README.md')
+    profile = os.environ.get('UNIXNU_OS_PROFILE', '')
+    require = os.environ.get('UNIXNU_REQUIRE_FINGERPRINT_TA') == '1'
+    # macOS builds ship the Touch ID daemon inside the runtime addon, so a
+    # silent skip produces an image that cannot enroll fingerprints. Fail
+    # unless the caller explicitly opted out.
+    if '/macos-' in profile or profile.rstrip('/').endswith('/macos'):
+        require = os.environ.get('UNIXNU_ALLOW_MISSING_FINGERPRINT_TA') != '1'
+    if require:
+        raise SystemExit(
+            f'Missing {missing[0]}: run the firmware preflight (scripts/download-sheng-firmware.py && '
+            f'scripts/extract-sheng-firmware.py --delete-archive) before the runtime step so the stock '
+            f'signed TA is extracted from the pinned sheng firmware archive, or supply it from your '
+            f'firmware dump (see drivers/NativeTouchID/README.md)')
     (a.output / 'report.json').write_text(json.dumps(dict(
         staged=False, skipped_reason='proprietary fingerprint TAs not provided',
         directory=manifest['prefix'], firmware_prefix=manifest['prefix'],

@@ -66,6 +66,19 @@ jobs:
           path: device
           submodules: recursive
 
+      - name: Validate platform seed
+        env:
+          SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
+            echo "error: repository secret UNIXNU_UNIQUE_CHIP_ID must be set to a private 8-hex-digit platform seed (got '${SEED}')" >&2
+            exit 1
+          fi
+          if [ "${SEED,,}" = "00000001" ]; then
+            echo "error: UNIXNU_UNIQUE_CHIP_ID is the public shared seed 00000001; Apple's servers reject SRP sign-in / anisette for it. Use a private seed." >&2
+            exit 1
+          fi
+
       - name: Resolve refs and build target
         id: refs
         env:
@@ -290,6 +303,9 @@ jobs:
       - name: Build images
         id: build-images
         working-directory: device
+        env:
+          # Fail instead of silently shipping an addon without the stock fingerprint TAs.
+          UNIXNU_REQUIRE_FINGERPRINT_TA: "1"
         run: |
           scripts/package.sh \
             --os macos-27 \

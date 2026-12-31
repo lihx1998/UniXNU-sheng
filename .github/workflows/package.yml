@@ -3,9 +3,12 @@ name: package
 # scripts/package.sh of this repository on a macOS runner, with UniXNU, NativeMetal
 # and uefi-sheng checkouts beside it. Companion commits are pinned in
 # configs/companion-pins.toml so every release tag and main build reproduces its
-# exact source revisions zero-config on forks: uses public default platform seed
-# 00000001 (fresh Data init uses aks-data-identity=2; normal boots default to
-# aks-data-identity=1) and default account unixnu/password when secrets are unset.
+# exact source revisions zero-config on forks. A private platform seed
+# (secret UNIXNU_UNIQUE_CHIP_ID or unique_chip_id input) is required: the public
+# seed 00000001 is refused unless allow_default_seed is set because Apple's
+# servers reject SRP sign-in / anisette for the shared seed. Fresh Data init
+# uses aks-data-identity=2; normal boots default to aks-data-identity=1. The
+# default account is unixnu/password when UNIXNU_LAB_PASSWORD is unset.
 
 on:
   workflow_dispatch:
@@ -13,7 +16,7 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["macos", "27", "26", "17"]
+        options: ["macos", "26C91", "27", "26", "17"]
         default: "macos"
       page_size:
         description: "CPU page size (16k/4k hybrid default for macos/27; 4k optional or required for 26/17)"
@@ -42,9 +45,13 @@ on:
         type: string
         default: ""
       unique_chip_id:
-        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
+        description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID; 00000001 is refused unless allow_default_seed is set)"
         type: string
         default: ""
+      allow_default_seed:
+        description: "Allow the public shared platform seed 00000001 (WARNING: Apple services reject sign-in on the shared seed)"
+        type: boolean
+        default: false
       data_seed_url:
         description: "Optional original data.dbr URL for an existing installation; otherwise use the saved cache"
         type: string
@@ -144,6 +151,11 @@ jobs:
           case "$OS_INPUT" in
             macos)
               OS_DIR="macos-27.3-26C5035r"
+              CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_macos_4k" || echo "sheng_macos")
+              USES_SEED="true"
+              ;;
+            26C91)
+              OS_DIR="macos-27.3.1-26C91"
               CFG_DIR=$([ "$EFFECTIVE_PAGE" = "4k" ] && echo "sheng_macos_4k" || echo "sheng_macos")
               USES_SEED="true"
               ;;
@@ -265,6 +277,7 @@ jobs:
           SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
           INPUT_OS: ${{ inputs.os }}
+          INPUT_ALLOW_DEFAULT: ${{ inputs.allow_default_seed }}
         run: |
           SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
           if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
@@ -275,8 +288,14 @@ jobs:
             echo "data_size_gib must be a positive integer GiB, got '$INPUT_DATA_GIB'" >&2
             exit 1
           fi
+          if [ "$SEED" = "00000001" ] && [ "$INPUT_ALLOW_DEFAULT" != "true" ]; then
+            echo "error: refusing to build with the public shared platform seed 00000001." >&2
+            echo "Set the UNIXNU_UNIQUE_CHIP_ID repository secret or the unique_chip_id input to a private 8-hex-digit seed (Apple's servers reject SRP sign-in / anisette for the shared seed)." >&2
+            echo "Set allow_default_seed=true only for throwaway images that do not need Apple ID sign-in." >&2
+            exit 1
+          fi
           if [ -z "$INPUT_SEED" ] && [ -z "$SECRET_SEED" ]; then
-            echo "::notice::Using public default platform seed 00000001 (fresh Data init uses aks-data-identity=2; normal boots default to aks-data-identity=1)."
+            echo "::notice::Using explicitly requested public default platform seed 00000001 (fresh Data init uses aks-data-identity=2; normal boots default to aks-data-identity=1)."
           fi
           python3 - "$SEED" <<'PY'
           import hashlib, os, re, sys
@@ -289,15 +308,16 @@ jobs:
               import tomllib
               board = tomllib.loads(board_path.read_text(encoding='utf-8'))
               runtime = dict(board.get('payload', {}).get('runtime', {}))
-              if os_name == 'macos':
-                  override = board.get('os_overrides', {}).get('macos-27.3-26C5035r', {}).get('payload', {}).get('runtime', {})
+              profile_key = {'macos': 'macos-27.3-26C5035r', '26C91': 'macos-27.3.1-26C91'}.get(os_name)
+              if profile_key:
+                  override = board.get('os_overrides', {}).get(profile_key, {}).get('payload', {}).get('runtime', {})
                   runtime.update({k: v for k, v in override.items() if not k.startswith('remove')})
               default_gib = int(runtime['data_gib'])
           except ModuleNotFoundError:
               sizes = re.findall(r'"?data_gib"?\s*=\s*(\d+)', board_path.read_text(encoding='utf-8'))
               if not sizes:
                   raise SystemExit('data_gib missing from device/board.toml')
-              default_gib = int(sizes[-1] if os_name == 'macos' else sizes[0])
+              default_gib = int(sizes[-1] if os_name in ('macos', '26C91') else sizes[0])
           data_gib = int(raw) if raw else default_gib
           seed_key = hashlib.sha256(f'{seed}:{data_gib}'.encode()).hexdigest()[:16]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
@@ -362,6 +382,7 @@ jobs:
           RAM_TARGET: ${{ inputs.ram }}
           USES_SEED: ${{ steps.refs.outputs.uses_seed }}
           EXTRA_KERNEL_ARGS: ${{ inputs.extra_kernel_args }}
+          UNIXNU_REQUIRE_FINGERPRINT_TA: ${{ (inputs.os == 'macos' || inputs.os == '26C91') && '1' || '' }}
         run: |
           if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
             export UNIXNU_LAB_PASSWORD="password"
